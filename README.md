@@ -1,7 +1,7 @@
-# Pulse Locator v3 (Real OpenStreetMap + Verified Friends + Notifications)
+# Pulse Locator v4
 
-Upgraded to a real working app:
-- **Real OpenStreetMap (`osmdroid`)** centered on your actual GPS coordinates (`lastLat`, `lastLng`).
-- **Friends-only visibility**: The map only draws pins for usernames you have actually added as friends.
-- **Verified Add Friend**: Checks Supabase `profiles` before adding—if the username does not exist, it shows an error and refuses to add it.
-- **Background Notifications & Walkie-Talkie**: `LocationForegroundService` polls for new chat messages and incoming walkie-talkie clips in the background, triggers real Android notifications on a high-priority channel, and plays incoming audio even when the app is closed.
+Updates in v4:
+- **Password & Login on First Setup:** Choose **Create Account** or **Log In** to restore your profile after reinstalling.
+- **Working Invisible Mode:** Immediately updates `profiles` and `locations` in Supabase so friends' maps hide your circle right away.
+- **Colored Circles on OpenStreetMap:** Friends appear as distinct colored circles with a white border; tap any circle to see their name.
+- **Starts on Your Location + Center Button:** Centers on your fresh GPS position on launch and includes a bottom-right recenter button.

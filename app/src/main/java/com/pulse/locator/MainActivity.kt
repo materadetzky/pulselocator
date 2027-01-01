@@ -1,7 +1,11 @@
 package com.pulse.locator
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
+import android.location.LocationManager
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
@@ -37,12 +41,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Visibility
@@ -54,6 +60,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -89,6 +96,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -101,6 +109,7 @@ import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import java.io.File
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -116,7 +125,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Required for OpenStreetMap tile downloads
         Configuration.getInstance().userAgentValue = packageName
         prefs = PrefsManager(this)
         val api = SupabaseApi(prefs)
@@ -134,10 +142,11 @@ class MainActivity : ComponentActivity() {
                 ) {
                     if (!setupDone) {
                         SetupScreen(
-                            prefs = prefs,
                             api = api,
                             onFinished = {
                                 prefs.isSetupDone = true
+                                palette = prefs.themePalette
+                                darkMode = prefs.darkMode
                                 setupDone = true
                                 requestAppPermissions()
                                 startLocatorService()
@@ -361,10 +370,17 @@ fun CompassIntroOverlay(onFinished: () -> Unit) {
     }
 }
 
+/**
+ * First-time setup with Create Account (with Password) AND Log In option for reinstalls.
+ */
 @Composable
-fun SetupScreen(prefs: PrefsManager, api: SupabaseApi, onFinished: () -> Unit) {
+fun SetupScreen(api: SupabaseApi, onFinished: () -> Unit) {
+    var isLoginMode by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -372,35 +388,98 @@ fun SetupScreen(prefs: PrefsManager, api: SupabaseApi, onFinished: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Welcome to Pulse", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Text(
+            if (isLoginMode) "Log In to Pulse" else "Welcome to Pulse",
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Bold
+        )
         Spacer(Modifier.height(8.dp))
-        Text("First-time setup · Saved to device", style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(24.dp))
+        Text(
+            if (isLoginMode) "Enter your username & password to restore your profile."
+            else "Create your profile with a password so you can log back in anytime.",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Spacer(Modifier.height(20.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = !isLoginMode,
+                onClick = { isLoginMode = false; errorMsg = null },
+                label = { Text("Create Account") }
+            )
+            FilterChip(
+                selected = isLoginMode,
+                onClick = { isLoginMode = true; errorMsg = null },
+                label = { Text("Log In") }
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+
+        if (!isLoginMode) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it; errorMsg = null },
+                label = { Text("Your Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp)
+            )
+            Spacer(Modifier.height(12.dp))
+        }
         OutlinedTextField(
-            value = name, onValueChange = { name = it },
-            label = { Text("Your Name") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)
+            value = username,
+            onValueChange = { username = it.lowercase().replace(" ", ""); errorMsg = null },
+            label = { Text("Username (no @)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp)
         )
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
-            value = username, onValueChange = { username = it.lowercase().replace(" ", "") },
-            label = { Text("Username (no @)") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)
+            value = password,
+            onValueChange = { password = it; errorMsg = null },
+            label = { Text("Password") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp)
         )
-        Spacer(Modifier.height(24.dp))
+        errorMsg?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(20.dp))
         Button(
+            enabled = !loading,
             onClick = {
-                val cleanName = name.ifBlank { "Friend" }
-                val cleanUser = username.ifBlank { "user${(100..999).random()}" }
-                prefs.displayName = cleanName
-                prefs.username = cleanUser
+                loading = true
+                errorMsg = null
                 scope.launch {
-                    api.upsertProfile(cleanName, cleanUser, "online")
-                    onFinished()
+                    val result = if (isLoginMode) {
+                        api.loginAccount(username, password)
+                    } else {
+                        api.registerAccount(name, username, password)
+                    }
+                    loading = false
+                    if (result.success) {
+                        onFinished()
+                    } else {
+                        errorMsg = result.error
+                    }
                 }
             },
             modifier = Modifier.fillMaxWidth().height(54.dp),
             shape = RoundedCornerShape(28.dp)
         ) {
-            Text("Get Started", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                when {
+                    loading -> "Please wait..."
+                    isLoginMode -> "Log In"
+                    else -> "Create Account"
+                },
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }
@@ -419,8 +498,8 @@ fun MainApp(
     val friends = remember { mutableStateListOf<Friend>() }
     val locations = remember { mutableStateListOf<LiveLocation>() }
     val messages = remember { mutableStateListOf<ChatMessage>() }
+    val scope = rememberCoroutineScope()
 
-    // Load friends once and poll live locations + chat every 2.5s
     LaunchedEffect(Unit) {
         val savedFriends = api.fetchFriends()
         if (savedFriends.isNotEmpty()) {
@@ -490,7 +569,17 @@ fun MainApp(
                     status = status,
                     friends = friends,
                     locations = locations,
-                    onStatusChange = { status = it; prefs.status = it }
+                    onStatusChange = { newStatus ->
+                        status = newStatus
+                        prefs.status = newStatus
+                        // Immediately update Supabase so Invisible hides you right away
+                        scope.launch {
+                            api.updateStatus(newStatus)
+                            if (newStatus == "online" && prefs.hasLocation) {
+                                api.pushLocation(prefs.lastLat, prefs.lastLng, "online")
+                            }
+                        }
+                    }
                 )
                 1 -> TalkTab(api = api, friends = friends)
                 2 -> ChatTab(api = api, prefs = prefs, messages = messages)
@@ -508,8 +597,55 @@ fun MainApp(
     }
 }
 
+private fun makeColorCircleDrawable(colorInt: Int, sizePx: Int = 56): GradientDrawable {
+    return GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(colorInt)
+        setStroke(7, android.graphics.Color.WHITE)
+        setSize(sizePx, sizePx)
+    }
+}
+
+private fun colorForUsername(username: String): Int {
+    val palette = listOf(
+        android.graphics.Color.parseColor("#E53935"), // Red
+        android.graphics.Color.parseColor("#8E24AA"), // Purple
+        android.graphics.Color.parseColor("#1E88E5"), // Blue
+        android.graphics.Color.parseColor("#FB8C00"), // Orange
+        android.graphics.Color.parseColor("#00897B"), // Teal
+        android.graphics.Color.parseColor("#D81B60"), // Pink
+        android.graphics.Color.parseColor("#FDD835")  // Amber
+    )
+    return palette[abs(username.hashCode()) % palette.size]
+}
+
+@SuppressLint("MissingPermission")
+private fun getFreshLastLocation(context: Context, prefs: PrefsManager): GeoPoint? {
+    return try {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+        if (loc != null) {
+            prefs.lastLat = loc.latitude
+            prefs.lastLng = loc.longitude
+            prefs.hasLocation = true
+            GeoPoint(loc.latitude, loc.longitude)
+        } else if (prefs.hasLocation) {
+            GeoPoint(prefs.lastLat, prefs.lastLng)
+        } else {
+            null
+        }
+    } catch (_: Exception) {
+        if (prefs.hasLocation) GeoPoint(prefs.lastLat, prefs.lastLng) else null
+    }
+}
+
 /**
- * REAL OpenStreetMap (osmdroid) showing ONLY you and users you have added as friends!
+ * REAL OpenStreetMap with:
+ * - Different colored circles (tap any circle to see the friend's name)
+ * - Working Invisible mode (hides you from friends & dims your circle)
+ * - Starts centered on your actual GPS location
+ * - Center-on-me floating button
  */
 @Composable
 fun RealOsmMapTab(
@@ -521,13 +657,23 @@ fun RealOsmMapTab(
 ) {
     val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
+    var centeredOnce by remember { mutableStateOf(false) }
+
+    val startPoint = remember { getFreshLastLocation(context, prefs) ?: GeoPoint(47.4979, 19.0402) }
 
     val mapView = remember {
         MapView(context).apply {
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
-            controller.setZoom(14.0)
-            controller.setCenter(GeoPoint(prefs.lastLat, prefs.lastLng))
+            controller.setZoom(15.5)
+            controller.setCenter(startPoint)
+        }
+    }
+
+    LaunchedEffect(prefs.hasLocation, prefs.lastLat, prefs.lastLng) {
+        if (!centeredOnce && prefs.hasLocation) {
+            mapView.controller.animateTo(GeoPoint(prefs.lastLat, prefs.lastLng), 16.0, 600L)
+            centeredOnce = true
         }
     }
 
@@ -536,7 +682,6 @@ fun RealOsmMapTab(
         onDispose { mapView.onPause() }
     }
 
-    // Only show yourself + users in your verified friends list
     val friendUsernames = friends.map { it.username.lowercase() }.toSet()
     val visibleLocations = locations.filter {
         it.username.lowercase() in friendUsernames && it.status == "online"
@@ -549,19 +694,28 @@ fun RealOsmMapTab(
             update = { mv ->
                 mv.overlays.clear()
 
-                // Your own live marker
-                val meMarker = Marker(mv).apply {
-                    position = GeoPoint(prefs.lastLat, prefs.lastLng)
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                    title = if (status == "online") "@${prefs.username} (You)" else "@${prefs.username} (Invisible)"
+                // Your own live colored circle (gray if Invisible)
+                if (prefs.hasLocation) {
+                    val myColor = if (status == "online") {
+                        android.graphics.Color.parseColor("#2E6B4E")
+                    } else {
+                        android.graphics.Color.parseColor("#757575")
+                    }
+                    val meMarker = Marker(mv).apply {
+                        position = GeoPoint(prefs.lastLat, prefs.lastLng)
+                        icon = makeColorCircleDrawable(myColor, 60)
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        title = if (status == "online") "${prefs.displayName} (You)" else "${prefs.displayName} (Invisible)"
+                    }
+                    mv.overlays.add(meMarker)
                 }
-                mv.overlays.add(meMarker)
 
-                // ONLY verified friends' live GPS markers
+                // Verified online friends as different colored circles — tap to see name
                 visibleLocations.forEach { loc ->
                     val fm = Marker(mv).apply {
                         position = GeoPoint(loc.lat, loc.lng)
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                        icon = makeColorCircleDrawable(colorForUsername(loc.username), 56)
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                         title = "${loc.displayName} (@${loc.username})"
                     }
                     mv.overlays.add(fm)
@@ -595,10 +749,26 @@ fun RealOsmMapTab(
                     onClick = { onStatusChange("online"); menuExpanded = false }
                 )
                 DropdownMenuItem(
-                    text = { Text("Invisible (Paused)") },
+                    text = { Text("Invisible (Hidden from friends)") },
                     onClick = { onStatusChange("invisible"); menuExpanded = false }
                 )
             }
+        }
+
+        // Bottom-right Center on My Location button
+        FloatingActionButton(
+            onClick = {
+                val gp = getFreshLastLocation(context, prefs)
+                if (gp != null) {
+                    mapView.controller.animateTo(gp, 16.0, 500L)
+                }
+            },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp),
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shape = CircleShape
+        ) {
+            Icon(Icons.Rounded.MyLocation, contentDescription = "Center on my location")
         }
     }
 }

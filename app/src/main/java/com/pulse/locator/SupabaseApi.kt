@@ -9,6 +9,7 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.security.MessageDigest
 
 class SupabaseApi(private val prefs: PrefsManager) {
 
@@ -18,6 +19,12 @@ class SupabaseApi(private val prefs: PrefsManager) {
         return url.startsWith("http") &&
             !url.contains("YOUR_PROJECT_ID") &&
             !key.contains("YOUR_SB_PUBLISHABLE_KEY")
+    }
+
+    private fun hashPassword(password: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val bytes = digest.digest(password.toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
     }
 
     private fun request(
@@ -53,6 +60,86 @@ class SupabaseApi(private val prefs: PrefsManager) {
         }
     }
 
+    /**
+     * Registers a brand new account with username, display name, and hashed password.
+     */
+    suspend fun registerAccount(displayName: String, username: String, password: String): AuthResult =
+        withContext(Dispatchers.IO) {
+            val cleanUser = username.lowercase().trim().removePrefix("@")
+            val cleanName = displayName.trim()
+            if (cleanUser.isBlank() || cleanName.isBlank() || password.length < 4) {
+                return@withContext AuthResult(false, "Fill in all fields (password min 4 chars).")
+            }
+            // Check if username already exists
+            val existing = findProfileByUsername(cleanUser)
+            if (existing != null) {
+                return@withContext AuthResult(false, "Username @$cleanUser is already taken. Try Log In instead.")
+            }
+            val payload = JSONObject().apply {
+                put("username", cleanUser)
+                put("display_name", cleanName)
+                put("password_hash", hashPassword(password))
+                put("status", "online")
+                put("theme_palette", prefs.themePalette)
+                put("dark_mode", prefs.darkMode)
+            }
+            val resp = request(
+                "POST",
+                "profiles",
+                payload.toString(),
+                prefer = "return=representation"
+            ) ?: return@withContext AuthResult(false, "Could not create account. Did you add the password_hash column in SQL?")
+
+            try {
+                val arr = JSONArray(resp)
+                if (arr.length() > 0) {
+                    val obj = arr.getJSONObject(0)
+                    prefs.userId = obj.optString("id", "")
+                    prefs.displayName = obj.optString("display_name", cleanName)
+                    prefs.username = obj.optString("username", cleanUser)
+                    prefs.status = obj.optString("status", "online")
+                    return@withContext AuthResult(true)
+                }
+            } catch (_: Exception) {}
+            AuthResult(false, "Unexpected server response.")
+        }
+
+    /**
+     * Logs into an existing account by verifying username + SHA-256 password hash.
+     */
+    suspend fun loginAccount(username: String, password: String): AuthResult =
+        withContext(Dispatchers.IO) {
+            val cleanUser = username.lowercase().trim().removePrefix("@")
+            if (cleanUser.isBlank() || password.isBlank()) {
+                return@withContext AuthResult(false, "Enter your username and password.")
+            }
+            val encoded = URLEncoder.encode(cleanUser, "UTF-8")
+            val resp = request(
+                "GET",
+                "profiles?select=id,username,display_name,password_hash,status,theme_palette,dark_mode&username=eq.$encoded&limit=1"
+            ) ?: return@withContext AuthResult(false, "Network error or missing password_hash column.")
+
+            try {
+                val arr = JSONArray(resp)
+                if (arr.length() == 0) {
+                    return@withContext AuthResult(false, "No account found for @$cleanUser.")
+                }
+                val obj = arr.getJSONObject(0)
+                val storedHash = obj.optString("password_hash", "")
+                if (storedHash.isBlank() || storedHash != hashPassword(password)) {
+                    return@withContext AuthResult(false, "Wrong password for @$cleanUser.")
+                }
+                prefs.userId = obj.optString("id", "")
+                prefs.username = obj.optString("username", cleanUser)
+                prefs.displayName = obj.optString("display_name", cleanUser)
+                prefs.status = obj.optString("status", "online")
+                prefs.themePalette = obj.optString("theme_palette", "sage")
+                prefs.darkMode = obj.optBoolean("dark_mode", false)
+                return@withContext AuthResult(true)
+            } catch (_: Exception) {}
+            AuthResult(false, "Login failed.")
+        }
+
     suspend fun upsertProfile(displayName: String, username: String, status: String): Boolean =
         withContext(Dispatchers.IO) {
             val payload = JSONObject().apply {
@@ -81,9 +168,18 @@ class SupabaseApi(private val prefs: PrefsManager) {
         }
 
     /**
-     * Checks if a username actually exists in the Supabase `profiles` table.
-     * Returns the real display_name if found, or null if the user does not exist.
+     * Immediately updates your status ('online' or 'invisible') in BOTH `profiles` and `locations`.
      */
+    suspend fun updateStatus(status: String): Boolean = withContext(Dispatchers.IO) {
+        if (prefs.userId.isBlank()) return@withContext false
+        val profilePatch = JSONObject().apply { put("status", status) }
+        val ok1 = request("PATCH", "profiles?id=eq.${prefs.userId}", profilePatch.toString()) != null
+
+        val locPatch = JSONObject().apply { put("status", status) }
+        request("PATCH", "locations?user_id=eq.${prefs.userId}", locPatch.toString())
+        ok1
+    }
+
     suspend fun findProfileByUsername(username: String): Friend? = withContext(Dispatchers.IO) {
         val clean = username.lowercase().trim().removePrefix("@")
         val encoded = URLEncoder.encode(clean, "UTF-8")

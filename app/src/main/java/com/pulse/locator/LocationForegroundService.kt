@@ -71,6 +71,7 @@ class LocationForegroundService : Service(), LocationListener {
             lastLocation?.let {
                 prefs.lastLat = it.latitude
                 prefs.lastLng = it.longitude
+                prefs.hasLocation = true
             }
         } catch (_: SecurityException) {
         }
@@ -83,16 +84,19 @@ class LocationForegroundService : Service(), LocationListener {
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.notify(NOTIFICATION_ID, buildKeepAliveNotification(prefs.status))
 
-                // 1. Push real GPS coordinates when Online
                 if (prefs.status == "online") {
                     lastLocation?.let { loc ->
                         prefs.lastLat = loc.latitude
                         prefs.lastLng = loc.longitude
+                        prefs.hasLocation = true
                         api.pushLocation(loc.latitude, loc.longitude, "online")
                     }
+                } else {
+                    // Explicitly mark invisible in DB so friends' maps hide you immediately
+                    api.updateStatus("invisible")
                 }
 
-                // 2. Check for new chat messages and show a real Android notification
+                // Check for new chat messages and show a real Android notification
                 val msgs = api.fetchMessages()
                 val latest = msgs.lastOrNull()
                 if (latest != null && latest.id.isNotBlank() && latest.id != prefs.lastSeenMsgId) {
@@ -103,7 +107,7 @@ class LocationForegroundService : Service(), LocationListener {
                     }
                 }
 
-                // 3. Check for incoming walkie-talkie audio and play even if app is in background
+                // Check for incoming walkie-talkie audio and play even if app is in background
                 val walkies = api.fetchLatestWalkieEvents()
                 val newestWalkie = walkies.firstOrNull()
                 if (newestWalkie != null && newestWalkie.id.isNotBlank() && newestWalkie.id != prefs.lastPlayedWalkieId) {
@@ -150,6 +154,7 @@ class LocationForegroundService : Service(), LocationListener {
         lastLocation = location
         prefs.lastLat = location.latitude
         prefs.lastLng = location.longitude
+        prefs.hasLocation = true
     }
 
     private fun createNotificationChannels() {
@@ -183,7 +188,7 @@ class LocationForegroundService : Service(), LocationListener {
         val statusText = if (status == "online") {
             "Online · Sharing live GPS"
         } else {
-            "Invisible · Location paused"
+            "Invisible · Location hidden"
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Pulse is running")

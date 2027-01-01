@@ -28,3 +28,8 @@ data class WalkieEvent(
     val recipientUsername: String,
     val audioBase64: String?
 )
+
+data class AuthResult(
+    val success: Boolean,
+    val error: String? = null
+)

@@ -36,12 +36,16 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putBoolean("dark_mode", value).apply()
 
     var lastLat: Double
-        get() = prefs.getString("last_lat", "47.4979")?.toDoubleOrNull() ?: 47.4979
+        get() = prefs.getString("last_lat", "0.0")?.toDoubleOrNull() ?: 0.0
         set(value) = prefs.edit().putString("last_lat", value.toString()).apply()
 
     var lastLng: Double
-        get() = prefs.getString("last_lng", "19.0402")?.toDoubleOrNull() ?: 19.0402
+        get() = prefs.getString("last_lng", "0.0")?.toDoubleOrNull() ?: 0.0
         set(value) = prefs.edit().putString("last_lng", value.toString()).apply()
+
+    var hasLocation: Boolean
+        get() = prefs.getBoolean("has_location", false)
+        set(value) = prefs.edit().putBoolean("has_location", value).apply()
 
     var lastSeenMsgId: String
         get() = prefs.getString("last_seen_msg_id", "") ?: ""

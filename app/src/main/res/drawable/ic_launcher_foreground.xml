@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Scalloped Expressive Compass Ring -->
+    <path
+        android:fillColor="#B4F1CE"
+        android:pathData="M54,22
+            C59,22 61,27 66,28.5
+            C71,30 75,26.5 79,30.5
+            C83,34.5 79.5,38.5 81,43.5
+            C82.5,48.5 87.5,50.5 87.5,55.5
+            C87.5,60.5 82.5,62.5 81,67.5
+            C79.5,72.5 83,76.5 79,80.5
+            C75,84.5 71,81 66,82.5
+            C61,84 59,89 54,89
+            C49,89 47,84 42,82.5
+            C37,81 33,84.5 29,80.5
+            C25,76.5 28.5,72.5 27,67.5
+            C25.5,62.5 20.5,60.5 20.5,55.5
+            C20.5,50.5 25.5,48.5 27,43.5
+            C28.5,38.5 25,34.5 29,30.5
+            C33,26.5 37,30 42,28.5
+            C47,27 49,22 54,22 Z" />
+    <!-- North Needle -->
+    <path
+        android:fillColor="#1A4E36"
+        android:pathData="M54,32 L61,55.5 L54,51 L47,55.5 Z" />
+    <!-- South Needle -->
+    <path
+        android:fillColor="#2E6B4E"
+        android:fillAlpha="0.65"
+        android:pathData="M54,79 L47,55.5 L54,60 L61,55.5 Z" />
+    <!-- Center Lock Dot -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,55.5m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+</vector>

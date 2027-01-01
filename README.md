@@ -1,11 +1,7 @@
-# Pulse Locator (Android)
+# Pulse Locator v2 (Android)
 
-Ready-to-build Android project with a GitHub Actions workflow that compiles the debug APK in the cloud.
-
-## How to build your APK
-1. Create a new GitHub repository and upload **all files** from this ZIP (keeping the `.github/workflows/build-apk.yml` folder intact).
-2. *(Optional)* Go to **Settings → Secrets and variables → Actions** and add:
-   - `SUPABASE_URL`: your Supabase Project URL
-   - `SUPABASE_KEY`: your Supabase Publishable Key (`sb_publishable_...`)
-3. Open the **Actions** tab → **Build Pulse APK** → **Run workflow**.
-4. When it finishes (about 2–3 minutes), download **`Pulse-Locator-APK`** from the **Artifacts** section and install `app-debug.apk` on your Android phone.
+Rebuilt to match the Material 3 Expressive preview, with:
+- Custom adaptive scalloped compass **app logo** (`ic_launcher` + `ic_launcher_round`)
+- Upgraded **Bump-style compass intro** (scalloped dial, degree ticks, 3 staggered radar rings, independent needle snap to North)
+- Stylized **Map** (parks, river, arterial roads, zoom buttons, Online/Invisible pill)
+- Real **Walkie-Talkie** (`MediaRecorder` AAC audio recording, Base64 upload to `walkie_events`, playback via `USAGE_ALARM` audio stream)

@@ -163,6 +163,28 @@ class SupabaseApi(private val prefs: PrefsManager) {
             request("POST", "walkie_events", payload.toString()) != null
         }
 
+    suspend fun fetchLatestWalkieEvents(): List<WalkieEvent> = withContext(Dispatchers.IO) {
+        val resp = request("GET", "walkie_events?select=*&order=created_at.desc&limit=5")
+            ?: return@withContext emptyList()
+        val list = mutableListOf<WalkieEvent>()
+        try {
+            val arr = JSONArray(resp)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val audio = if (o.isNull("audio_base64")) null else o.optString("audio_base64")
+                list.add(
+                    WalkieEvent(
+                        id = o.optString("id"),
+                        senderName = o.optString("sender_name"),
+                        recipientUsername = o.optString("recipient_username", "ALL"),
+                        audioBase64 = audio
+                    )
+                )
+            }
+        } catch (_: Exception) {}
+        list
+    }
+
     suspend fun addFriend(name: String, username: String): Boolean = withContext(Dispatchers.IO) {
         if (prefs.userId.isBlank()) return@withContext false
         val payload = JSONObject().apply {

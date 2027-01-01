@@ -21,3 +21,10 @@ data class ChatMessage(
     val body: String,
     val createdAt: String
 )
+
+data class WalkieEvent(
+    val id: String,
+    val senderName: String,
+    val recipientUsername: String,
+    val audioBase64: String?
+)

@@ -60,9 +60,6 @@ class SupabaseApi(private val prefs: PrefsManager) {
         }
     }
 
-    /**
-     * Registers a brand new account with username, display name, and hashed password.
-     */
     suspend fun registerAccount(displayName: String, username: String, password: String): AuthResult =
         withContext(Dispatchers.IO) {
             val cleanUser = username.lowercase().trim().removePrefix("@")
@@ -70,7 +67,6 @@ class SupabaseApi(private val prefs: PrefsManager) {
             if (cleanUser.isBlank() || cleanName.isBlank() || password.length < 4) {
                 return@withContext AuthResult(false, "Fill in all fields (password min 4 chars).")
             }
-            // Check if username already exists
             val existing = findProfileByUsername(cleanUser)
             if (existing != null) {
                 return@withContext AuthResult(false, "Username @$cleanUser is already taken. Try Log In instead.")
@@ -83,12 +79,8 @@ class SupabaseApi(private val prefs: PrefsManager) {
                 put("theme_palette", prefs.themePalette)
                 put("dark_mode", prefs.darkMode)
             }
-            val resp = request(
-                "POST",
-                "profiles",
-                payload.toString(),
-                prefer = "return=representation"
-            ) ?: return@withContext AuthResult(false, "Could not create account. Did you add the password_hash column in SQL?")
+            val resp = request("POST", "profiles", payload.toString(), prefer = "return=representation")
+                ?: return@withContext AuthResult(false, "Could not create account.")
 
             try {
                 val arr = JSONArray(resp)
@@ -104,9 +96,6 @@ class SupabaseApi(private val prefs: PrefsManager) {
             AuthResult(false, "Unexpected server response.")
         }
 
-    /**
-     * Logs into an existing account by verifying username + SHA-256 password hash.
-     */
     suspend fun loginAccount(username: String, password: String): AuthResult =
         withContext(Dispatchers.IO) {
             val cleanUser = username.lowercase().trim().removePrefix("@")
@@ -117,7 +106,7 @@ class SupabaseApi(private val prefs: PrefsManager) {
             val resp = request(
                 "GET",
                 "profiles?select=id,username,display_name,password_hash,status,theme_palette,dark_mode&username=eq.$encoded&limit=1"
-            ) ?: return@withContext AuthResult(false, "Network error or missing password_hash column.")
+            ) ?: return@withContext AuthResult(false, "Network error.")
 
             try {
                 val arr = JSONArray(resp)
@@ -133,7 +122,7 @@ class SupabaseApi(private val prefs: PrefsManager) {
                 prefs.username = obj.optString("username", cleanUser)
                 prefs.displayName = obj.optString("display_name", cleanUser)
                 prefs.status = obj.optString("status", "online")
-                prefs.themePalette = obj.optString("theme_palette", "sage")
+                prefs.themePalette = obj.optString("theme_palette", "lavender")
                 prefs.darkMode = obj.optBoolean("dark_mode", false)
                 return@withContext AuthResult(true)
             } catch (_: Exception) {}
@@ -167,9 +156,6 @@ class SupabaseApi(private val prefs: PrefsManager) {
             false
         }
 
-    /**
-     * Immediately updates your status ('online' or 'invisible') in BOTH `profiles` and `locations`.
-     */
     suspend fun updateStatus(status: String): Boolean = withContext(Dispatchers.IO) {
         if (prefs.userId.isBlank()) return@withContext false
         val profilePatch = JSONObject().apply { put("status", status) }
@@ -232,7 +218,8 @@ class SupabaseApi(private val prefs: PrefsManager) {
             prefer = "resolution=merge-duplicates"
         ) != null
     }
-	suspend fun removeFriend(friendUsername: String): Boolean = withContext(Dispatchers.IO) {
+
+    suspend fun removeFriend(friendUsername: String): Boolean = withContext(Dispatchers.IO) {
         if (prefs.userId.isBlank()) return@withContext false
         val clean = friendUsername.lowercase().trim().removePrefix("@")
         val encoded = URLEncoder.encode(clean, "UTF-8")

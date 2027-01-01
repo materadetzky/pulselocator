@@ -1,7 +1,7 @@
-# Pulse Locator v4
+# Pulse Locator v6 — Material 3 Expressive Overhaul
 
-Updates in v4:
-- **Password & Login on First Setup:** Choose **Create Account** or **Log In** to restore your profile after reinstalling.
-- **Working Invisible Mode:** Immediately updates `profiles` and `locations` in Supabase so friends' maps hide your circle right away.
-- **Colored Circles on OpenStreetMap:** Friends appear as distinct colored circles with a white border; tap any circle to see their name.
-- **Starts on Your Location + Center Button:** Centers on your fresh GPS position on launch and includes a bottom-right recenter button.
+Complete project ZIP including:
+- **Official M3 Expressive visual system:** Lavender default palette (plus Sage, Peach, Ocean), elevated surface containers, floating pill dock toolbar with detached morphing Online/Invisible squircle button, oversized timer typography on Walkie-Talkie, clustered avatar header & asymmetric chat bubbles, and morphing color swatches in Settings.
+- **Persistent debug keystore workflow:** `.github/workflows/build-apk.yml` caches `~/.android/debug.keystore` (and supports optional `DEBUG_KEYSTORE_BASE64` secret) without referencing `secrets` in `if:`.
+- **Full ENG / HUN language selector:** Switches all UI text and background/chat/walkie-talkie notifications.
+- **15-second Walkie-Talkie auto-send** + **Remove Friend** with confirmation + **Read-only About Me card** + **Smooth tab switching & scrollable chat**.

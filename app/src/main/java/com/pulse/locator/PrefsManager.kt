@@ -28,7 +28,7 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putString("status", value).apply()
 
     var themePalette: String
-        get() = prefs.getString("theme_palette", "sage") ?: "sage"
+        get() = prefs.getString("theme_palette", "lavender") ?: "lavender"
         set(value) = prefs.edit().putString("theme_palette", value).apply()
 
     var darkMode: Boolean

@@ -13,6 +13,9 @@ import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -22,6 +25,13 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,6 +57,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Send
@@ -541,29 +552,66 @@ fun MainApp(
                 )
                 tabs.forEach { (idx, label, icon) ->
                     val active = selectedTab == idx
+                    val pillColor by animateColorAsState(
+                        targetValue = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                        label = "tabPillColor"
+                    )
+                    val iconColor by animateColorAsState(
+                        targetValue = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                        label = "tabIconColor"
+                    )
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(28.dp))
-                            .background(if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                            .background(pillColor)
                             .clickable { selectedTab = idx }
                             .padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            icon, contentDescription = label,
-                            tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            icon,
+                            contentDescription = label,
+                            tint = iconColor
                         )
-                        if (active) {
-                            Spacer(Modifier.width(6.dp))
-                            Text(label, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        AnimatedVisibility(
+                            visible = active,
+                            enter = expandHorizontally(animationSpec = tween(240, easing = FastOutSlowInEasing)) +
+                                fadeIn(animationSpec = tween(200)),
+                            exit = shrinkHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
+                                fadeOut(animationSpec = tween(150))
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    label,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
                         }
                     }
                 }
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-            when (selectedTab) {
+        AnimatedContent(
+            targetState = selectedTab,
+            modifier = Modifier.padding(innerPadding).fillMaxSize(),
+            transitionSpec = {
+                val direction = if (targetState > initialState) 1 else -1
+                (slideInHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { fullWidth ->
+                    direction * fullWidth / 3
+                } + fadeIn(animationSpec = tween(260))) togetherWith
+                    (slideOutHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { fullWidth ->
+                        -direction * fullWidth / 3
+                    } + fadeOut(animationSpec = tween(200)))
+            },
+            label = "tabSlideTransition"
+        ) { tab ->
+            when (tab) {
                 0 -> RealOsmMapTab(
                     prefs = prefs,
                     status = status,
@@ -572,7 +620,6 @@ fun MainApp(
                     onStatusChange = { newStatus ->
                         status = newStatus
                         prefs.status = newStatus
-                        // Immediately update Supabase so Invisible hides you right away
                         scope.launch {
                             api.updateStatus(newStatus)
                             if (newStatus == "online" && prefs.hasLocation) {
@@ -640,13 +687,6 @@ private fun getFreshLastLocation(context: Context, prefs: PrefsManager): GeoPoin
     }
 }
 
-/**
- * REAL OpenStreetMap with:
- * - Different colored circles (tap any circle to see the friend's name)
- * - Working Invisible mode (hides you from friends & dims your circle)
- * - Starts centered on your actual GPS location
- * - Center-on-me floating button
- */
 @Composable
 fun RealOsmMapTab(
     prefs: PrefsManager,
@@ -684,7 +724,7 @@ fun RealOsmMapTab(
 
     val friendUsernames = friends.map { it.username.lowercase() }.toSet()
     val visibleLocations = locations.filter {
-        it.username.lowercase() in friendUsernames && it.status == "online"
+        it.username.lowercase() in friendUsernames
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -710,13 +750,23 @@ fun RealOsmMapTab(
                     mv.overlays.add(meMarker)
                 }
 
-                // Verified online friends as different colored circles — tap to see name
+                // Verified friends as colored circles (gray + Offline label if offline/invisible)
                 visibleLocations.forEach { loc ->
+                    val isOnline = loc.status == "online"
+                    val markerColor = if (isOnline) {
+                        colorForUsername(loc.username)
+                    } else {
+                        android.graphics.Color.parseColor("#9E9E9E")
+                    }
                     val fm = Marker(mv).apply {
                         position = GeoPoint(loc.lat, loc.lng)
-                        icon = makeColorCircleDrawable(colorForUsername(loc.username), 56)
+                        icon = makeColorCircleDrawable(markerColor, 56)
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                        title = "${loc.displayName} (@${loc.username})"
+                        title = if (isOnline) {
+                            "${loc.displayName} (@${loc.username})"
+                        } else {
+                            "${loc.displayName} (@${loc.username}) — Offline"
+                        }
                     }
                     mv.overlays.add(fm)
                 }
@@ -960,25 +1010,79 @@ fun SettingsTab(
     onPaletteChange: (String) -> Unit,
     onDarkModeChange: (Boolean) -> Unit
 ) {
-    var username by remember { mutableStateOf(prefs.username) }
     var showAddFriend by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+
+        // Read-only "About Me" Profile Card
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = username, onValueChange = { username = it.lowercase().replace(" ", "") },
-                    label = { Text("Username") }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(22.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = {
-                    prefs.username = username
-                    scope.launch { api.upsertProfile(prefs.displayName, username, prefs.status) }
-                }, shape = RoundedCornerShape(22.dp)) { Text("Save") }
+            Card(
+                shape = RoundedCornerShape(26.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = prefs.displayName.take(1).uppercase().ifBlank { "U" },
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ABOUT ME",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                            letterSpacing = 1.sp
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = prefs.displayName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "@${prefs.username}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Lock,
+                                contentDescription = "Username locked",
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                            )
+                        }
+                    }
+                }
             }
         }
+
         item {
             Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Row(

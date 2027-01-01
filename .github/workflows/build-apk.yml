@@ -31,12 +31,16 @@ jobs:
           key: pulse-debug-keystore-v1
 
       - name: Load keystore from secret (if provided)
-        if: ${{ secrets.DEBUG_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          mkdir -p ~/.android
-          echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Loaded keystore from secret."
+          else
+            echo "No DEBUG_KEYSTORE_BASE64 secret set; using cached/default keystore."
+          fi
 
       - name: Build Debug APK
         env:

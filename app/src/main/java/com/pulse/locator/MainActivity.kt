@@ -13,6 +13,7 @@ import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -20,7 +21,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -29,6 +29,9 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,14 +50,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
@@ -65,7 +66,6 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -104,7 +104,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -112,8 +111,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.zIndex
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
@@ -126,10 +123,6 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
-
-private const val MAX_WALKIE_SECONDS = 15
-
-private fun tr(lang: String, en: String, hu: String): String = if (lang == "hu") hu else en
 
 class MainActivity : ComponentActivity() {
 
@@ -150,7 +143,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             var palette by remember { mutableStateOf(prefs.themePalette) }
             var darkMode by remember { mutableStateOf(prefs.darkMode) }
-            var language by remember { mutableStateOf(prefs.language) }
             var setupDone by remember { mutableStateOf(prefs.isSetupDone) }
             var showIntro by remember { mutableStateOf(true) }
 
@@ -162,11 +154,6 @@ class MainActivity : ComponentActivity() {
                     if (!setupDone) {
                         SetupScreen(
                             api = api,
-                            language = language,
-                            onLanguageChange = {
-                                language = it
-                                prefs.language = it
-                            },
                             onFinished = {
                                 prefs.isSetupDone = true
                                 palette = prefs.themePalette
@@ -183,7 +170,6 @@ class MainActivity : ComponentActivity() {
                                 api = api,
                                 palette = palette,
                                 darkMode = darkMode,
-                                language = language,
                                 onPaletteChange = {
                                     palette = it
                                     prefs.themePalette = it
@@ -191,11 +177,6 @@ class MainActivity : ComponentActivity() {
                                 onDarkModeChange = {
                                     darkMode = it
                                     prefs.darkMode = it
-                                },
-                                onLanguageChange = {
-                                    language = it
-                                    prefs.language = it
-                                    startLocatorService()
                                 }
                             )
                             if (showIntro) {
@@ -400,13 +381,11 @@ fun CompassIntroOverlay(onFinished: () -> Unit) {
     }
 }
 
+/**
+ * First-time setup with Create Account (with Password) AND Log In option for reinstalls.
+ */
 @Composable
-fun SetupScreen(
-    api: SupabaseApi,
-    language: String,
-    onLanguageChange: (String) -> Unit,
-    onFinished: () -> Unit
-) {
+fun SetupScreen(api: SupabaseApi, onFinished: () -> Unit) {
     var isLoginMode by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
@@ -420,21 +399,15 @@ fun SetupScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = language == "en", onClick = { onLanguageChange("en") }, label = { Text("ENG") })
-            FilterChip(selected = language == "hu", onClick = { onLanguageChange("hu") }, label = { Text("HUN") })
-        }
-        Spacer(Modifier.height(16.dp))
         Text(
-            if (isLoginMode) tr(language, "Log In to Pulse", "Bejelentkezés a Pulse-ba")
-            else tr(language, "Welcome to Pulse", "Üdv a Pulse-ban"),
+            if (isLoginMode) "Log In to Pulse" else "Welcome to Pulse",
             style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            if (isLoginMode) tr(language, "Enter your username & password to restore your profile.", "Add meg a felhasználóneved és jelszavad a belépéshez.")
-            else tr(language, "Create your profile with a password so you can log back in anytime.", "Készíts fiókot jelszóval, hogy bármikor vissza tudj jelentkezni."),
+            if (isLoginMode) "Enter your username & password to restore your profile."
+            else "Create your profile with a password so you can log back in anytime.",
             style = MaterialTheme.typography.bodyMedium
         )
         Spacer(Modifier.height(20.dp))
@@ -443,12 +416,12 @@ fun SetupScreen(
             FilterChip(
                 selected = !isLoginMode,
                 onClick = { isLoginMode = false; errorMsg = null },
-                label = { Text(tr(language, "Create Account", "Regisztráció")) }
+                label = { Text("Create Account") }
             )
             FilterChip(
                 selected = isLoginMode,
                 onClick = { isLoginMode = true; errorMsg = null },
-                label = { Text(tr(language, "Log In", "Belépés")) }
+                label = { Text("Log In") }
             )
         }
         Spacer(Modifier.height(16.dp))
@@ -457,7 +430,7 @@ fun SetupScreen(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it; errorMsg = null },
-                label = { Text(tr(language, "Your Name", "Neved")) },
+                label = { Text("Your Name") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp)
@@ -467,7 +440,7 @@ fun SetupScreen(
         OutlinedTextField(
             value = username,
             onValueChange = { username = it.lowercase().replace(" ", ""); errorMsg = null },
-            label = { Text(tr(language, "Username (no @)", "Felhasználónév (@ nélkül)")) },
+            label = { Text("Username (no @)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(22.dp)
@@ -476,7 +449,7 @@ fun SetupScreen(
         OutlinedTextField(
             value = password,
             onValueChange = { password = it; errorMsg = null },
-            label = { Text(tr(language, "Password", "Jelszó")) },
+            label = { Text("Password") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
@@ -511,9 +484,9 @@ fun SetupScreen(
         ) {
             Text(
                 when {
-                    loading -> tr(language, "Please wait...", "Kérlek várj...")
-                    isLoginMode -> tr(language, "Log In", "Belépés")
-                    else -> tr(language, "Create Account", "Fiók létrehozása")
+                    loading -> "Please wait..."
+                    isLoginMode -> "Log In"
+                    else -> "Create Account"
                 },
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
@@ -528,10 +501,8 @@ fun MainApp(
     api: SupabaseApi,
     palette: String,
     darkMode: Boolean,
-    language: String,
     onPaletteChange: (String) -> Unit,
-    onDarkModeChange: (Boolean) -> Unit,
-    onLanguageChange: (String) -> Unit
+    onDarkModeChange: (Boolean) -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf(prefs.status) }
@@ -548,12 +519,12 @@ fun MainApp(
         }
         while (true) {
             val remoteLocs = api.fetchLocations()
-            if (remoteLocs.isNotEmpty() && remoteLocs != locations.toList()) {
+            if (remoteLocs.isNotEmpty()) {
                 locations.clear()
                 locations.addAll(remoteLocs)
             }
             val remoteMsgs = api.fetchMessages()
-            if (remoteMsgs.isNotEmpty() && remoteMsgs != messages.toList()) {
+            if (remoteMsgs.isNotEmpty()) {
                 messages.clear()
                 messages.addAll(remoteMsgs)
             }
@@ -574,21 +545,21 @@ fun MainApp(
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 val tabs = listOf(
-                    Triple(0, tr(language, "Map", "Térkép"), Icons.Rounded.LocationOn),
-                    Triple(1, tr(language, "Talk", "Adóvevő"), Icons.Rounded.Mic),
-                    Triple(2, tr(language, "Chat", "Üzenetek"), Icons.Rounded.ChatBubble),
-                    Triple(3, tr(language, "Settings", "Beállítások"), Icons.Rounded.Settings)
+                    Triple(0, "Map", Icons.Rounded.LocationOn),
+                    Triple(1, "Talk", Icons.Rounded.Mic),
+                    Triple(2, "Chat", Icons.Rounded.ChatBubble),
+                    Triple(3, "Settings", Icons.Rounded.Settings)
                 )
                 tabs.forEach { (idx, label, icon) ->
                     val active = selectedTab == idx
                     val pillColor by animateColorAsState(
                         targetValue = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
                         label = "tabPillColor"
                     )
                     val iconColor by animateColorAsState(
                         targetValue = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
                         label = "tabIconColor"
                     )
                     Row(
@@ -599,13 +570,17 @@ fun MainApp(
                             .padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(icon, contentDescription = label, tint = iconColor)
+                        Icon(
+                            icon,
+                            contentDescription = label,
+                            tint = iconColor
+                        )
                         AnimatedVisibility(
                             visible = active,
-                            enter = expandHorizontally(animationSpec = tween(170, easing = FastOutSlowInEasing)) +
-                                fadeIn(animationSpec = tween(150)),
-                            exit = shrinkHorizontally(animationSpec = tween(140, easing = FastOutSlowInEasing)) +
-                                fadeOut(animationSpec = tween(110))
+                            enter = expandHorizontally(animationSpec = tween(240, easing = FastOutSlowInEasing)) +
+                                fadeIn(animationSpec = tween(200)),
+                            exit = shrinkHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
+                                fadeOut(animationSpec = tween(150))
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Spacer(Modifier.width(6.dp))
@@ -622,19 +597,24 @@ fun MainApp(
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-            val mapAlpha by animateFloatAsState(if (selectedTab == 0) 1f else 0f, tween(160, easing = FastOutSlowInEasing), label = "mapAlpha")
-            val talkAlpha by animateFloatAsState(if (selectedTab == 1) 1f else 0f, tween(160, easing = FastOutSlowInEasing), label = "talkAlpha")
-            val chatAlpha by animateFloatAsState(if (selectedTab == 2) 1f else 0f, tween(160, easing = FastOutSlowInEasing), label = "chatAlpha")
-            val settingsAlpha by animateFloatAsState(if (selectedTab == 3) 1f else 0f, tween(160, easing = FastOutSlowInEasing), label = "settingsAlpha")
-
-            Box(
-                modifier = Modifier.fillMaxSize().zIndex(if (selectedTab == 0) 1f else 0f).graphicsLayer { alpha = mapAlpha }
-            ) {
-                RealOsmMapTab(
+        AnimatedContent(
+            targetState = selectedTab,
+            modifier = Modifier.padding(innerPadding).fillMaxSize(),
+            transitionSpec = {
+                val direction = if (targetState > initialState) 1 else -1
+                (slideInHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { fullWidth ->
+                    direction * fullWidth / 3
+                } + fadeIn(animationSpec = tween(260))) togetherWith
+                    (slideOutHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { fullWidth ->
+                        -direction * fullWidth / 3
+                    } + fadeOut(animationSpec = tween(200)))
+            },
+            label = "tabSlideTransition"
+        ) { tab ->
+            when (tab) {
+                0 -> RealOsmMapTab(
                     prefs = prefs,
                     status = status,
-                    language = language,
                     friends = friends,
                     locations = locations,
                     onStatusChange = { newStatus ->
@@ -648,43 +628,17 @@ fun MainApp(
                         }
                     }
                 )
-            }
-
-            if (selectedTab == 1 || talkAlpha > 0f) {
-                Box(
-                    modifier = Modifier.fillMaxSize().zIndex(if (selectedTab == 1) 1f else 0f)
-                        .graphicsLayer { alpha = talkAlpha; translationX = (1f - talkAlpha) * 24f }
-                ) {
-                    TalkTab(api = api, language = language, friends = friends)
-                }
-            }
-
-            if (selectedTab == 2 || chatAlpha > 0f) {
-                Box(
-                    modifier = Modifier.fillMaxSize().zIndex(if (selectedTab == 2) 1f else 0f)
-                        .graphicsLayer { alpha = chatAlpha; translationX = (1f - chatAlpha) * 24f }
-                ) {
-                    ChatTab(api = api, prefs = prefs, language = language, messages = messages)
-                }
-            }
-
-            if (selectedTab == 3 || settingsAlpha > 0f) {
-                Box(
-                    modifier = Modifier.fillMaxSize().zIndex(if (selectedTab == 3) 1f else 0f)
-                        .graphicsLayer { alpha = settingsAlpha; translationX = (1f - settingsAlpha) * 24f }
-                ) {
-                    SettingsTab(
-                        prefs = prefs,
-                        api = api,
-                        friends = friends,
-                        palette = palette,
-                        darkMode = darkMode,
-                        language = language,
-                        onPaletteChange = onPaletteChange,
-                        onDarkModeChange = onDarkModeChange,
-                        onLanguageChange = onLanguageChange
-                    )
-                }
+                1 -> TalkTab(api = api, friends = friends)
+                2 -> ChatTab(api = api, prefs = prefs, messages = messages)
+                3 -> SettingsTab(
+                    prefs = prefs,
+                    api = api,
+                    friends = friends,
+                    palette = palette,
+                    darkMode = darkMode,
+                    onPaletteChange = onPaletteChange,
+                    onDarkModeChange = onDarkModeChange
+                )
             }
         }
     }
@@ -701,13 +655,13 @@ private fun makeColorCircleDrawable(colorInt: Int, sizePx: Int = 56): GradientDr
 
 private fun colorForUsername(username: String): Int {
     val palette = listOf(
-        android.graphics.Color.parseColor("#E53935"),
-        android.graphics.Color.parseColor("#8E24AA"),
-        android.graphics.Color.parseColor("#1E88E5"),
-        android.graphics.Color.parseColor("#FB8C00"),
-        android.graphics.Color.parseColor("#00897B"),
-        android.graphics.Color.parseColor("#D81B60"),
-        android.graphics.Color.parseColor("#FDD835")
+        android.graphics.Color.parseColor("#E53935"), // Red
+        android.graphics.Color.parseColor("#8E24AA"), // Purple
+        android.graphics.Color.parseColor("#1E88E5"), // Blue
+        android.graphics.Color.parseColor("#FB8C00"), // Orange
+        android.graphics.Color.parseColor("#00897B"), // Teal
+        android.graphics.Color.parseColor("#D81B60"), // Pink
+        android.graphics.Color.parseColor("#FDD835")  // Amber
     )
     return palette[abs(username.hashCode()) % palette.size]
 }
@@ -737,7 +691,6 @@ private fun getFreshLastLocation(context: Context, prefs: PrefsManager): GeoPoin
 fun RealOsmMapTab(
     prefs: PrefsManager,
     status: String,
-    language: String,
     friends: List<Friend>,
     locations: List<LiveLocation>,
     onStatusChange: (String) -> Unit
@@ -770,7 +723,9 @@ fun RealOsmMapTab(
     }
 
     val friendUsernames = friends.map { it.username.lowercase() }.toSet()
-    val visibleLocations = locations.filter { it.username.lowercase() in friendUsernames }
+    val visibleLocations = locations.filter {
+        it.username.lowercase() in friendUsernames
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
@@ -779,6 +734,7 @@ fun RealOsmMapTab(
             update = { mv ->
                 mv.overlays.clear()
 
+                // Your own live colored circle (gray if Invisible)
                 if (prefs.hasLocation) {
                     val myColor = if (status == "online") {
                         android.graphics.Color.parseColor("#2E6B4E")
@@ -789,15 +745,12 @@ fun RealOsmMapTab(
                         position = GeoPoint(prefs.lastLat, prefs.lastLng)
                         icon = makeColorCircleDrawable(myColor, 60)
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                        title = if (status == "online") {
-                            "${prefs.displayName} (${tr(language, "You", "Te")})"
-                        } else {
-                            "${prefs.displayName} (${tr(language, "Invisible", "Láthatatlan")})"
-                        }
+                        title = if (status == "online") "${prefs.displayName} (You)" else "${prefs.displayName} (Invisible)"
                     }
                     mv.overlays.add(meMarker)
                 }
 
+                // Verified friends as colored circles (gray + Offline label if offline/invisible)
                 visibleLocations.forEach { loc ->
                     val isOnline = loc.status == "online"
                     val markerColor = if (isOnline) {
@@ -812,7 +765,7 @@ fun RealOsmMapTab(
                         title = if (isOnline) {
                             "${loc.displayName} (@${loc.username})"
                         } else {
-                            "${loc.displayName} (@${loc.username}) — ${tr(language, "Offline", "Offline")}"
+                            "${loc.displayName} (@${loc.username}) — Offline"
                         }
                     }
                     mv.overlays.add(fm)
@@ -821,6 +774,7 @@ fun RealOsmMapTab(
             }
         )
 
+        // Top-left Online / Invisible pill dropdown
         Box(modifier = Modifier.align(Alignment.TopStart).padding(16.dp)) {
             Row(
                 modifier = Modifier
@@ -837,23 +791,21 @@ fun RealOsmMapTab(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    if (status == "online") "Online" else tr(language, "Invisible", "Láthatatlan"),
-                    fontWeight = FontWeight.Bold
-                )
+                Text(if (status == "online") "Online" else "Invisible", fontWeight = FontWeight.Bold)
             }
             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                 DropdownMenuItem(
-                    text = { Text(tr(language, "Online (Sharing GPS)", "Online (GPS megosztás)")) },
+                    text = { Text("Online (Sharing GPS)") },
                     onClick = { onStatusChange("online"); menuExpanded = false }
                 )
                 DropdownMenuItem(
-                    text = { Text(tr(language, "Invisible (Hidden from friends)", "Láthatatlan (Elrejtve)")) },
+                    text = { Text("Invisible (Hidden from friends)") },
                     onClick = { onStatusChange("invisible"); menuExpanded = false }
                 )
             }
         }
 
+        // Bottom-right Center on My Location button
         FloatingActionButton(
             onClick = {
                 val gp = getFreshLastLocation(context, prefs)
@@ -866,58 +818,19 @@ fun RealOsmMapTab(
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             shape = CircleShape
         ) {
-            Icon(Icons.Rounded.MyLocation, contentDescription = tr(language, "Center on my location", "Ugrás a helyzetemre"))
+            Icon(Icons.Rounded.MyLocation, contentDescription = "Center on my location")
         }
     }
 }
 
 @Composable
-fun TalkTab(api: SupabaseApi, language: String, friends: List<Friend>) {
+fun TalkTab(api: SupabaseApi, friends: List<Friend>) {
     val context = LocalContext.current
     var recipient by remember { mutableStateOf("ALL") }
     var isTalking by remember { mutableStateOf(false) }
-    var secondsLeft by remember { mutableIntStateOf(MAX_WALKIE_SECONDS) }
-    var statusText by remember { mutableStateOf(tr(language, "Hold to Talk", "Tartsd lenyomva")) }
+    var statusText by remember { mutableStateOf("Hold to Talk") }
     val scope = rememberCoroutineScope()
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
-    var timerJob by remember { mutableStateOf<Job?>(null) }
-
-    LaunchedEffect(language, isTalking) {
-        if (!isTalking) {
-            statusText = tr(language, "Hold to Talk", "Tartsd lenyomva")
-        }
-    }
-
-    fun finishAndSend(file: File, recipientUser: String) {
-        if (!isTalking) return
-        isTalking = false
-        timerJob?.cancel()
-        timerJob = null
-        var b64: String? = null
-        try {
-            recorder?.stop()
-            recorder?.release()
-            recorder = null
-            if (file.exists() && file.length() > 0) {
-                b64 = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
-            }
-        } catch (_: Exception) {
-            recorder?.release()
-            recorder = null
-        }
-
-        statusText = if (b64 != null) tr(language, "Sent!", "Elküldve!") else tr(language, "Hold to Talk", "Tartsd lenyomva")
-        secondsLeft = MAX_WALKIE_SECONDS
-        scope.launch {
-            if (b64 != null) {
-                api.sendWalkieEvent(recipientUser, b64)
-            }
-            delay(900L)
-            if (!isTalking) {
-                statusText = tr(language, "Hold to Talk", "Tartsd lenyomva")
-            }
-        }
-    }
 
     val infinite = rememberInfiniteTransition(label = "wt")
     val spin by infinite.animateFloat(
@@ -937,20 +850,10 @@ fun TalkTab(api: SupabaseApi, language: String, friends: List<Friend>) {
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                tr(language, "Walkie-Talkie", "Adóvevő"),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                tr(language, "Max ${MAX_WALKIE_SECONDS}s per clip (auto-sends when full)", "Max ${MAX_WALKIE_SECONDS} mp (automatikusan elküldi)"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text("Walkie-Talkie", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = recipient == "ALL", onClick = { recipient = "ALL" }, label = { Text(tr(language, "All", "Mindenki")) })
+                FilterChip(selected = recipient == "ALL", onClick = { recipient = "ALL" }, label = { Text("All") })
                 friends.forEach { f ->
                     FilterChip(selected = recipient == f.username, onClick = { recipient = f.username }, label = { Text(f.name) })
                 }
@@ -958,13 +861,12 @@ fun TalkTab(api: SupabaseApi, language: String, friends: List<Friend>) {
         }
 
         Box(
-            modifier = Modifier.size(230.dp).pointerInput(recipient, language) {
+            modifier = Modifier.size(230.dp).pointerInput(recipient) {
                 detectTapGestures(
                     onPress = {
-                        val f = File(context.cacheDir, "wt_clip.m4a")
                         isTalking = true
-                        secondsLeft = MAX_WALKIE_SECONDS
-                        statusText = "${secondsLeft}s"
+                        statusText = "Recording..."
+                        val f = File(context.cacheDir, "wt_clip.m4a")
                         try {
                             val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context)
                             else { @Suppress("DEPRECATION") MediaRecorder() }
@@ -974,36 +876,28 @@ fun TalkTab(api: SupabaseApi, language: String, friends: List<Friend>) {
                                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                                 setAudioEncodingBitRate(32000)
                                 setAudioSamplingRate(16000)
-                                setMaxDuration(MAX_WALKIE_SECONDS * 1000)
                                 setOutputFile(f.absolutePath)
-                                setOnInfoListener { _, what, _ ->
-                                    if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
-                                        finishAndSend(f, recipient)
-                                    }
-                                }
                                 prepare()
                                 start()
                             }
                             recorder = r
-                        } catch (_: Exception) {
-                            statusText = tr(language, "Mic error", "Mikrofon hiba")
-                        }
-
-                        timerJob?.cancel()
-                        timerJob = scope.launch {
-                            for (sec in MAX_WALKIE_SECONDS downTo 1) {
-                                if (!isTalking) break
-                                secondsLeft = sec
-                                statusText = "${sec}s"
-                                delay(1000L)
-                            }
-                            if (isTalking) {
-                                finishAndSend(f, recipient)
-                            }
-                        }
+                        } catch (_: Exception) { statusText = "Mic error" }
 
                         tryAwaitRelease()
-                        finishAndSend(f, recipient)
+
+                        isTalking = false
+                        var b64: String? = null
+                        try {
+                            recorder?.stop(); recorder?.release(); recorder = null
+                            if (f.exists() && f.length() > 0) b64 = Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
+                        } catch (_: Exception) { recorder?.release(); recorder = null }
+
+                        statusText = if (b64 != null) "Sent!" else "Hold to Talk"
+                        scope.launch {
+                            api.sendWalkieEvent(recipient, b64)
+                            delay(900L)
+                            statusText = "Hold to Talk"
+                        }
                     }
                 )
             },
@@ -1044,37 +938,23 @@ fun TalkTab(api: SupabaseApi, language: String, friends: List<Friend>) {
         }
 
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
-            val targetLabel = if (recipient == "ALL") tr(language, "All", "Mindenki") else "@$recipient"
-            Text(
-                tr(language, "Sending to: $targetLabel", "Címzett: $targetLabel"),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                fontWeight = FontWeight.SemiBold
-            )
+            Text("Sending to: $recipient", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
 @Composable
-fun ChatTab(api: SupabaseApi, prefs: PrefsManager, language: String, messages: MutableList<ChatMessage>) {
+fun ChatTab(api: SupabaseApi, prefs: PrefsManager, messages: MutableList<ChatMessage>) {
     var draft by remember { mutableStateOf("") }
     var selectedProfile by remember { mutableStateOf<Pair<String, String>?>(null) }
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(
-                items = messages,
-                key = { msg -> msg.id.ifBlank { "${msg.senderUsername}_${msg.createdAt}_${msg.body}" } }
-            ) { msg ->
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(messages) { msg ->
                 val isMe = msg.senderUsername.equals(prefs.username, true)
                 Card(
                     shape = RoundedCornerShape(22.dp),
-                    modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = if (isMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
                     )
@@ -1094,35 +974,19 @@ fun ChatTab(api: SupabaseApi, prefs: PrefsManager, language: String, messages: M
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                placeholder = { Text(tr(language, "Message...", "Üzenet...")) },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(28.dp)
+                value = draft, onValueChange = { draft = it },
+                placeholder = { Text("Message...") }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(28.dp)
             )
             Spacer(Modifier.width(8.dp))
             IconButton(onClick = {
                 val text = draft.trim()
                 if (text.isNotEmpty()) {
                     draft = ""
-                    messages.add(
-                        ChatMessage(
-                            id = "local_${System.currentTimeMillis()}",
-                            senderName = prefs.displayName,
-                            senderUsername = prefs.username,
-                            body = text,
-                            createdAt = ""
-                        )
-                    )
-                    scope.launch {
-                        if (messages.isNotEmpty()) {
-                            listState.animateScrollToItem(messages.lastIndex)
-                        }
-                        api.sendMessage(text)
-                    }
+                    messages.add(ChatMessage("local", prefs.displayName, prefs.username, text, ""))
+                    scope.launch { api.sendMessage(text) }
                 }
             }) {
-                Icon(Icons.Rounded.Send, contentDescription = tr(language, "Send", "Küldés"), tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Rounded.Send, contentDescription = "Send", tint = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -1130,7 +994,7 @@ fun ChatTab(api: SupabaseApi, prefs: PrefsManager, language: String, messages: M
     selectedProfile?.let { (name, user) ->
         AlertDialog(
             onDismissRequest = { selectedProfile = null },
-            confirmButton = { TextButton(onClick = { selectedProfile = null }) { Text(tr(language, "Close", "Bezárás")) } },
+            confirmButton = { TextButton(onClick = { selectedProfile = null }) { Text("Close") } },
             title = { Text(name) }, text = { Text("@$user") }
         )
     }
@@ -1143,23 +1007,14 @@ fun SettingsTab(
     friends: MutableList<Friend>,
     palette: String,
     darkMode: Boolean,
-    language: String,
     onPaletteChange: (String) -> Unit,
-    onDarkModeChange: (Boolean) -> Unit,
-    onLanguageChange: (String) -> Unit
+    onDarkModeChange: (Boolean) -> Unit
 ) {
     var showAddFriend by remember { mutableStateOf(false) }
-    var friendToRemove by remember { mutableStateOf<Friend?>(null) }
     val scope = rememberCoroutineScope()
 
     LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Text(
-                tr(language, "Settings", "Beállítások"),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        item { Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
 
         // Read-only "About Me" Profile Card
         item {
@@ -1189,7 +1044,7 @@ fun SettingsTab(
                     Spacer(Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = tr(language, "ABOUT ME", "RÓLAM"),
+                            text = "ABOUT ME",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
@@ -1218,7 +1073,7 @@ fun SettingsTab(
                         ) {
                             Icon(
                                 Icons.Rounded.Lock,
-                                contentDescription = tr(language, "Username locked", "Felhasználónév zárolva"),
+                                contentDescription = "Username locked",
                                 modifier = Modifier.size(14.dp),
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
                             )
@@ -1228,38 +1083,19 @@ fun SettingsTab(
             }
         }
 
-        // Language Selector (ENG / HUN)
-        item {
-            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(tr(language, "Language", "Nyelv"), fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = language == "en", onClick = { onLanguageChange("en") }, label = { Text("ENG") })
-                        FilterChip(selected = language == "hu", onClick = { onLanguageChange("hu") }, label = { Text("HUN") })
-                    }
-                }
-            }
-        }
-
         item {
             Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(tr(language, "Dark Mode", "Sötét mód"), fontWeight = FontWeight.SemiBold)
+                    Text("Dark Mode", fontWeight = FontWeight.SemiBold)
                     Switch(checked = darkMode, onCheckedChange = onDarkModeChange)
                 }
             }
         }
-
         item {
-            Text(tr(language, "Theme Color", "Témaszín"), fontWeight = FontWeight.SemiBold)
+            Text("Theme Color", fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("sage", "lavender", "peach", "ocean").forEach { p ->
@@ -1267,38 +1103,17 @@ fun SettingsTab(
                 }
             }
         }
-
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(tr(language, "Friends (${friends.size})", "Barátok (${friends.size})"), fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = { showAddFriend = true }) {
-                    Icon(Icons.Rounded.Add, contentDescription = tr(language, "Add friend", "Barát hozzáadása"))
-                }
+                Text("Friends (${friends.size})", fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = { showAddFriend = true }) { Icon(Icons.Rounded.Add, contentDescription = "Add friend") }
             }
         }
-
-        items(friends, key = { it.username }) { f ->
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text(f.name, fontWeight = FontWeight.Bold)
-                        Text("@${f.username}", style = MaterialTheme.typography.bodySmall)
-                    }
-                    IconButton(onClick = { friendToRemove = f }) {
-                        Icon(
-                            Icons.Rounded.Delete,
-                            contentDescription = tr(language, "Remove friend", "Barát törlése"),
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    }
+        items(friends) { f ->
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(f.name, fontWeight = FontWeight.Bold)
+                    Text("@${f.username}", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -1311,13 +1126,13 @@ fun SettingsTab(
 
         AlertDialog(
             onDismissRequest = { showAddFriend = false },
-            title = { Text(tr(language, "Add Friend", "Barát hozzáadása")) },
+            title = { Text("Add Friend") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = fUser,
                         onValueChange = { fUser = it.lowercase().replace(" ", ""); errorMsg = null },
-                        label = { Text(tr(language, "Friend's Username", "Barát felhasználóneve")) },
+                        label = { Text("Friend's Username") },
                         singleLine = true
                     )
                     errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
@@ -1333,55 +1148,18 @@ fun SettingsTab(
                         val found = api.findProfileByUsername(clean)
                         checking = false
                         if (found == null) {
-                            errorMsg = tr(language, "User @$clean does not exist.", "A(z) @$clean felhasználó nem létezik.")
+                            errorMsg = "User @$clean does not exist."
                         } else if (friends.any { it.username.equals(found.username, true) }) {
-                            errorMsg = tr(language, "@${found.username} is already your friend.", "@${found.username} már a barátod.")
+                            errorMsg = "@${found.username} is already your friend."
                         } else {
                             friends.add(found)
                             api.addFriend(found.name, found.username)
                             showAddFriend = false
                         }
                     }
-                }) {
-                    Text(if (checking) tr(language, "Checking...", "Ellenőrzés...") else tr(language, "Add", "Hozzáadás"))
-                }
+                }) { Text(if (checking) "Checking..." else "Add") }
             },
-            dismissButton = {
-                TextButton(onClick = { showAddFriend = false }) { Text(tr(language, "Cancel", "Mégse")) }
-            }
-        )
-    }
-
-    friendToRemove?.let { target ->
-        AlertDialog(
-            onDismissRequest = { friendToRemove = null },
-            title = { Text(tr(language, "Remove Friend", "Barát törlése")) },
-            text = {
-                Text(
-                    tr(
-                        language,
-                        "Remove ${target.name} (@${target.username}) from your friends list?",
-                        "Biztosan törlöd ${target.name} (@${target.username}) profilját a barátlistádról?"
-                    )
-                )
-            },
-            confirmButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    onClick = {
-                        friends.removeAll { it.username.equals(target.username, true) }
-                        friendToRemove = null
-                        scope.launch { api.removeFriend(target.username) }
-                    }
-                ) {
-                    Text(tr(language, "Remove", "Törlés"))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { friendToRemove = null }) {
-                    Text(tr(language, "Cancel", "Mégse"))
-                }
-            }
+            dismissButton = { TextButton(onClick = { showAddFriend = false }) { Text("Cancel") } }
         )
     }
 }

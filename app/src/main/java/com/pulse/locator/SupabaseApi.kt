@@ -232,6 +232,15 @@ class SupabaseApi(private val prefs: PrefsManager) {
             prefer = "resolution=merge-duplicates"
         ) != null
     }
+	suspend fun removeFriend(friendUsername: String): Boolean = withContext(Dispatchers.IO) {
+        if (prefs.userId.isBlank()) return@withContext false
+        val clean = friendUsername.lowercase().trim().removePrefix("@")
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+        request(
+            "DELETE",
+            "friends?owner_id=eq.${prefs.userId}&friend_username=eq.$encoded"
+        ) != null
+    }
 
     suspend fun pushLocation(lat: Double, lng: Double, status: String): Boolean =
         withContext(Dispatchers.IO) {

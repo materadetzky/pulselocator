@@ -35,6 +35,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean("dark_mode", false)
         set(value) = prefs.edit().putBoolean("dark_mode", value).apply()
 
+    var language: String
+        get() = prefs.getString("language", "en") ?: "en"
+        set(value) = prefs.edit().putString("language", value).apply()
+
     var lastLat: Double
         get() = prefs.getString("last_lat", "0.0")?.toDoubleOrNull() ?: 0.0
         set(value) = prefs.edit().putString("last_lat", value.toString()).apply()

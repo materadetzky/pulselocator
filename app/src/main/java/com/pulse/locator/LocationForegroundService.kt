@@ -92,11 +92,11 @@ class LocationForegroundService : Service(), LocationListener {
                         api.pushLocation(loc.latitude, loc.longitude, "online")
                     }
                 } else {
-                    // Explicitly mark invisible in DB so friends' maps hide you immediately
                     api.updateStatus("invisible")
                 }
 
-                // Check for new chat messages and show a real Android notification
+                val isHu = prefs.language == "hu"
+
                 val msgs = api.fetchMessages()
                 val latest = msgs.lastOrNull()
                 if (latest != null && latest.id.isNotBlank() && latest.id != prefs.lastSeenMsgId) {
@@ -107,7 +107,6 @@ class LocationForegroundService : Service(), LocationListener {
                     }
                 }
 
-                // Check for incoming walkie-talkie audio and play even if app is in background
                 val walkies = api.fetchLatestWalkieEvents()
                 val newestWalkie = walkies.firstOrNull()
                 if (newestWalkie != null && newestWalkie.id.isNotBlank() && newestWalkie.id != prefs.lastPlayedWalkieId) {
@@ -118,7 +117,9 @@ class LocationForegroundService : Service(), LocationListener {
                     val notFromMe = !newestWalkie.senderName.equals(prefs.displayName, true)
                     if (!isFirst && forMe && notFromMe && newestWalkie.audioBase64 != null) {
                         playAudio(newestWalkie.audioBase64)
-                        showChatNotification("Walkie-Talkie · ${newestWalkie.senderName}", "Incoming voice message")
+                        val title = if (isHu) "Adóvevő · ${newestWalkie.senderName}" else "Walkie-Talkie · ${newestWalkie.senderName}"
+                        val body = if (isHu) "Bejövő hangüzenet" else "Incoming voice message"
+                        showChatNotification(title, body)
                     }
                 }
 
@@ -132,7 +133,7 @@ class LocationForegroundService : Service(), LocationListener {
             val bytes = Base64.decode(base64, Base64.DEFAULT)
             val tmp = File(cacheDir, "wt_bg_${System.currentTimeMillis()}.m4a")
             FileOutputStream(tmp).use { it.write(bytes) }
-            val mp = MediaPlayer().apply {
+            MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -185,13 +186,16 @@ class LocationForegroundService : Service(), LocationListener {
             this, 0, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val statusText = if (status == "online") {
-            "Online · Sharing live GPS"
-        } else {
-            "Invisible · Location hidden"
+        val isHu = prefs.language == "hu"
+        val title = if (isHu) "A Pulse fut a háttérben" else "Pulse is running"
+        val statusText = when {
+            isHu && status == "online" -> "Online · Élő GPS megosztva"
+            isHu -> "Láthatatlan · Helyzet elrejtve"
+            status == "online" -> "Online · Sharing live GPS"
+            else -> "Invisible · Location hidden"
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Pulse is running")
+            .setContentTitle(title)
             .setContentText(statusText)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)

@@ -4,7 +4,6 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Scalloped Expressive Compass Ring -->
     <path
         android:fillColor="#B4F1CE"
         android:pathData="M54,22
@@ -24,16 +23,13 @@
             C28.5,38.5 25,34.5 29,30.5
             C33,26.5 37,30 42,28.5
             C47,27 49,22 54,22 Z" />
-    <!-- North Needle -->
     <path
         android:fillColor="#1A4E36"
         android:pathData="M54,32 L61,55.5 L54,51 L47,55.5 Z" />
-    <!-- South Needle -->
     <path
         android:fillColor="#2E6B4E"
         android:fillAlpha="0.65"
         android:pathData="M54,79 L47,55.5 L54,60 L61,55.5 Z" />
-    <!-- Center Lock Dot -->
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M54,55.5m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />

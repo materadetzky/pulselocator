@@ -8,6 +8,7 @@ import java.io.BufferedReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 class SupabaseApi(private val prefs: PrefsManager) {
 
@@ -78,6 +79,63 @@ class SupabaseApi(private val prefs: PrefsManager) {
             }
             false
         }
+
+    /**
+     * Checks if a username actually exists in the Supabase `profiles` table.
+     * Returns the real display_name if found, or null if the user does not exist.
+     */
+    suspend fun findProfileByUsername(username: String): Friend? = withContext(Dispatchers.IO) {
+        val clean = username.lowercase().trim().removePrefix("@")
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+        val resp = request("GET", "profiles?select=username,display_name&username=eq.$encoded&limit=1")
+            ?: return@withContext null
+        try {
+            val arr = JSONArray(resp)
+            if (arr.length() > 0) {
+                val o = arr.getJSONObject(0)
+                return@withContext Friend(
+                    name = o.optString("display_name", clean),
+                    username = o.optString("username", clean)
+                )
+            }
+        } catch (_: Exception) {}
+        null
+    }
+
+    suspend fun fetchFriends(): List<Friend> = withContext(Dispatchers.IO) {
+        if (prefs.userId.isBlank()) return@withContext emptyList()
+        val resp = request("GET", "friends?select=friend_name,friend_username&owner_id=eq.${prefs.userId}")
+            ?: return@withContext emptyList()
+        val list = mutableListOf<Friend>()
+        try {
+            val arr = JSONArray(resp)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                list.add(
+                    Friend(
+                        name = o.optString("friend_name"),
+                        username = o.optString("friend_username")
+                    )
+                )
+            }
+        } catch (_: Exception) {}
+        list
+    }
+
+    suspend fun addFriend(name: String, username: String): Boolean = withContext(Dispatchers.IO) {
+        if (prefs.userId.isBlank()) return@withContext false
+        val payload = JSONObject().apply {
+            put("owner_id", prefs.userId)
+            put("friend_name", name.trim())
+            put("friend_username", username.lowercase().trim().removePrefix("@"))
+        }
+        request(
+            "POST",
+            "friends?on_conflict=owner_id,friend_username",
+            payload.toString(),
+            prefer = "resolution=merge-duplicates"
+        ) != null
+    }
 
     suspend fun pushLocation(lat: Double, lng: Double, status: String): Boolean =
         withContext(Dispatchers.IO) {
@@ -183,20 +241,5 @@ class SupabaseApi(private val prefs: PrefsManager) {
             }
         } catch (_: Exception) {}
         list
-    }
-
-    suspend fun addFriend(name: String, username: String): Boolean = withContext(Dispatchers.IO) {
-        if (prefs.userId.isBlank()) return@withContext false
-        val payload = JSONObject().apply {
-            put("owner_id", prefs.userId)
-            put("friend_name", name.trim())
-            put("friend_username", username.lowercase().trim().removePrefix("@"))
-        }
-        request(
-            "POST",
-            "friends?on_conflict=owner_id,friend_username",
-            payload.toString(),
-            prefer = "resolution=merge-duplicates"
-        ) != null
     }
 }

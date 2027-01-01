@@ -1,7 +1,7 @@
-# Pulse Locator v2 (Android)
+# Pulse Locator v3 (Real OpenStreetMap + Verified Friends + Notifications)
 
-Rebuilt to match the Material 3 Expressive preview, with:
-- Custom adaptive scalloped compass **app logo** (`ic_launcher` + `ic_launcher_round`)
-- Upgraded **Bump-style compass intro** (scalloped dial, degree ticks, 3 staggered radar rings, independent needle snap to North)
-- Stylized **Map** (parks, river, arterial roads, zoom buttons, Online/Invisible pill)
-- Real **Walkie-Talkie** (`MediaRecorder` AAC audio recording, Base64 upload to `walkie_events`, playback via `USAGE_ALARM` audio stream)
+Upgraded to a real working app:
+- **Real OpenStreetMap (`osmdroid`)** centered on your actual GPS coordinates (`lastLat`, `lastLng`).
+- **Friends-only visibility**: The map only draws pins for usernames you have actually added as friends.
+- **Verified Add Friend**: Checks Supabase `profiles` before adding—if the username does not exist, it shows an error and refuses to add it.
+- **Background Notifications & Walkie-Talkie**: `LocationForegroundService` polls for new chat messages and incoming walkie-talkie clips in the background, triggers real Android notifications on a high-priority channel, and plays incoming audio even when the app is closed.

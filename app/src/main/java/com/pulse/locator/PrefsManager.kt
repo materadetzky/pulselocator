@@ -35,6 +35,22 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean("dark_mode", false)
         set(value) = prefs.edit().putBoolean("dark_mode", value).apply()
 
+    var lastLat: Double
+        get() = prefs.getString("last_lat", "47.4979")?.toDoubleOrNull() ?: 47.4979
+        set(value) = prefs.edit().putString("last_lat", value.toString()).apply()
+
+    var lastLng: Double
+        get() = prefs.getString("last_lng", "19.0402")?.toDoubleOrNull() ?: 19.0402
+        set(value) = prefs.edit().putString("last_lng", value.toString()).apply()
+
+    var lastSeenMsgId: String
+        get() = prefs.getString("last_seen_msg_id", "") ?: ""
+        set(value) = prefs.edit().putString("last_seen_msg_id", value).apply()
+
+    var lastPlayedWalkieId: String
+        get() = prefs.getString("last_played_walkie_id", "") ?: ""
+        set(value) = prefs.edit().putString("last_played_walkie_id", value).apply()
+
     var supabaseUrl: String
         get() = prefs.getString("supabase_url", BuildConfig.SUPABASE_URL) ?: BuildConfig.SUPABASE_URL
         set(value) = prefs.edit().putString("supabase_url", value.trimEnd('/')).apply()

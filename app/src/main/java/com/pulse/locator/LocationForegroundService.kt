@@ -11,8 +11,11 @@ import android.content.Intent
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.IBinder
+import android.util.Base64
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +24,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
 
 class LocationForegroundService : Service(), LocationListener {
 
@@ -35,11 +40,11 @@ class LocationForegroundService : Service(), LocationListener {
         super.onCreate()
         prefs = PrefsManager(this)
         api = SupabaseApi(prefs)
-        createNotificationChannel()
+        createNotificationChannels()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(NOTIFICATION_ID, buildNotification(prefs.status))
+        startForeground(NOTIFICATION_ID, buildKeepAliveNotification(prefs.status))
         startLocationUpdates()
         startSyncLoop()
         return START_STICKY
@@ -63,6 +68,10 @@ class LocationForegroundService : Service(), LocationListener {
             )
             lastLocation = locationManager?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
                 ?: locationManager?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            lastLocation?.let {
+                prefs.lastLat = it.latitude
+                prefs.lastLng = it.longitude
+            }
         } catch (_: SecurityException) {
         }
     }
@@ -72,46 +81,107 @@ class LocationForegroundService : Service(), LocationListener {
         syncJob = serviceScope.launch {
             while (true) {
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.notify(NOTIFICATION_ID, buildNotification(prefs.status))
+                nm.notify(NOTIFICATION_ID, buildKeepAliveNotification(prefs.status))
 
+                // 1. Push real GPS coordinates when Online
                 if (prefs.status == "online") {
                     lastLocation?.let { loc ->
+                        prefs.lastLat = loc.latitude
+                        prefs.lastLng = loc.longitude
                         api.pushLocation(loc.latitude, loc.longitude, "online")
                     }
                 }
-                delay(2500L)
+
+                // 2. Check for new chat messages and show a real Android notification
+                val msgs = api.fetchMessages()
+                val latest = msgs.lastOrNull()
+                if (latest != null && latest.id.isNotBlank() && latest.id != prefs.lastSeenMsgId) {
+                    val isFirst = prefs.lastSeenMsgId.isBlank()
+                    prefs.lastSeenMsgId = latest.id
+                    if (!isFirst && !latest.senderUsername.equals(prefs.username, true)) {
+                        showChatNotification(latest.senderName, latest.body)
+                    }
+                }
+
+                // 3. Check for incoming walkie-talkie audio and play even if app is in background
+                val walkies = api.fetchLatestWalkieEvents()
+                val newestWalkie = walkies.firstOrNull()
+                if (newestWalkie != null && newestWalkie.id.isNotBlank() && newestWalkie.id != prefs.lastPlayedWalkieId) {
+                    val isFirst = prefs.lastPlayedWalkieId.isBlank()
+                    prefs.lastPlayedWalkieId = newestWalkie.id
+                    val forMe = newestWalkie.recipientUsername == "ALL" ||
+                        newestWalkie.recipientUsername.equals(prefs.username, true)
+                    val notFromMe = !newestWalkie.senderName.equals(prefs.displayName, true)
+                    if (!isFirst && forMe && notFromMe && newestWalkie.audioBase64 != null) {
+                        playAudio(newestWalkie.audioBase64)
+                        showChatNotification("Walkie-Talkie · ${newestWalkie.senderName}", "Incoming voice message")
+                    }
+                }
+
+                delay(3000L)
             }
         }
+    }
+
+    private fun playAudio(base64: String) {
+        try {
+            val bytes = Base64.decode(base64, Base64.DEFAULT)
+            val tmp = File(cacheDir, "wt_bg_${System.currentTimeMillis()}.m4a")
+            FileOutputStream(tmp).use { it.write(bytes) }
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .build()
+                )
+                setDataSource(tmp.absolutePath)
+                prepare()
+                setOnCompletionListener {
+                    it.release()
+                    tmp.delete()
+                }
+                start()
+            }
+        } catch (_: Exception) {}
     }
 
     override fun onLocationChanged(location: Location) {
         lastLocation = location
+        prefs.lastLat = location.latitude
+        prefs.lastLng = location.longitude
     }
 
-    private fun createNotificationChannel() {
+    private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val keepAlive = NotificationChannel(
                 CHANNEL_ID,
                 "Pulse Live Locator",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps live location and walkie-talkie alerts active in the background."
+                description = "Keeps live location and walkie-talkie active in the background."
             }
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(channel)
+            val alerts = NotificationChannel(
+                ALERT_CHANNEL_ID,
+                "Pulse Messages & Walkie-Talkie",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notifications for new chat messages and incoming walkie-talkie clips."
+            }
+            nm.createNotificationChannel(keepAlive)
+            nm.createNotificationChannel(alerts)
         }
     }
 
-    private fun buildNotification(status: String): Notification {
+    private fun buildKeepAliveNotification(status: String): Notification {
         val openIntent = Intent(this, MainActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            openIntent,
+            this, 0, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val statusText = if (status == "online") {
-            "Online · Sharing live location"
+            "Online · Sharing live GPS"
         } else {
             "Invisible · Location paused"
         }
@@ -122,6 +192,24 @@ class LocationForegroundService : Service(), LocationListener {
             .setOngoing(true)
             .setContentIntent(pendingIntent)
             .build()
+    }
+
+    private fun showChatNotification(title: String, body: String) {
+        val openIntent = Intent(this, MainActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            this, 1, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify((System.currentTimeMillis() % 10000).toInt() + 2000, notif)
     }
 
     override fun onDestroy() {
@@ -136,6 +224,7 @@ class LocationForegroundService : Service(), LocationListener {
 
     companion object {
         const val CHANNEL_ID = "pulse_location_channel"
+        const val ALERT_CHANNEL_ID = "pulse_alert_channel"
         const val NOTIFICATION_ID = 1001
     }
 }

@@ -1,0 +1,45 @@
+package com.pulse.locator
+
+import android.content.Context
+import android.content.SharedPreferences
+
+class PrefsManager(context: Context) {
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("pulse_prefs", Context.MODE_PRIVATE)
+
+    var isSetupDone: Boolean
+        get() = prefs.getBoolean("setup_done", false)
+        set(value) = prefs.edit().putBoolean("setup_done", value).apply()
+
+    var userId: String
+        get() = prefs.getString("user_id", "") ?: ""
+        set(value) = prefs.edit().putString("user_id", value).apply()
+
+    var displayName: String
+        get() = prefs.getString("display_name", "You") ?: "You"
+        set(value) = prefs.edit().putString("display_name", value).apply()
+
+    var username: String
+        get() = prefs.getString("username", "you") ?: "you"
+        set(value) = prefs.edit().putString("username", value).apply()
+
+    var status: String
+        get() = prefs.getString("status", "online") ?: "online"
+        set(value) = prefs.edit().putString("status", value).apply()
+
+    var themePalette: String
+        get() = prefs.getString("theme_palette", "sage") ?: "sage"
+        set(value) = prefs.edit().putString("theme_palette", value).apply()
+
+    var darkMode: Boolean
+        get() = prefs.getBoolean("dark_mode", false)
+        set(value) = prefs.edit().putBoolean("dark_mode", value).apply()
+
+    var supabaseUrl: String
+        get() = prefs.getString("supabase_url", BuildConfig.SUPABASE_URL) ?: BuildConfig.SUPABASE_URL
+        set(value) = prefs.edit().putString("supabase_url", value.trimEnd('/')).apply()
+
+    var supabaseKey: String
+        get() = prefs.getString("supabase_key", BuildConfig.SUPABASE_KEY) ?: BuildConfig.SUPABASE_KEY
+        set(value) = prefs.edit().putString("supabase_key", value.trim()).apply()
+}
